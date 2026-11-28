@@ -1,0 +1,18 @@
+{
+  "name": "Literature Reader · 文献库",
+  "short_name": "Literature Reader",
+  "description": "独立的学术文献库与 MCP 阅读服务",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/favicon.svg?v=2",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

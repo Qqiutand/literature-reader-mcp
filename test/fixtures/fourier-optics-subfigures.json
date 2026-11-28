@@ -1,0 +1,91 @@
+{
+  "source": "job_-3C_qjVCuE2TGbD0/result-0.zip:526c9910-0763-4de4-9241-c991cc1d2c1c_content_list_v2.json",
+  "documentRef": "doc_yvcKCl1HzZiXeyuH",
+  "pages": [
+    {
+      "pdfPage": 117,
+      "figure": "5.4",
+      "firstOrdinal": 1437,
+      "blocks": [
+        {
+          "type": "image",
+          "content": {
+            "image_source": { "path": "images/622bc4be0e2c802f1a1ccc4e0effa9bc98724a8831b0ce85b8d73cfeba161462.jpg" },
+            "content": "",
+            "image_caption": [],
+            "image_footnote": []
+          },
+          "bbox": [72, 71, 457, 200]
+        },
+        {
+          "type": "image",
+          "content": {
+            "image_source": { "path": "images/f1a1f48be760590ff9f34bce93cba5f5cfbcfebefbdf0d0a70f99e00b76e1e0b.jpg" },
+            "content": "",
+            "image_caption": [
+              { "type": "equation_inline", "content": "f > 0" },
+              { "type": "text", "content": "FIGURE 5.4" }
+            ],
+            "image_footnote": []
+          },
+          "bbox": [72, 230, 403, 431]
+        },
+        {
+          "type": "paragraph",
+          "content": {
+            "paragraph_content": [
+              { "type": "text", "content": "Effects of a converging lens and a diverging lens on a normally incident plane wave." }
+            ]
+          },
+          "bbox": [478, 395, 903, 431]
+        }
+      ]
+    },
+    {
+      "pdfPage": 118,
+      "figure": "5.5",
+      "firstOrdinal": 1446,
+      "blocks": [
+        {
+          "type": "image",
+          "content": {
+            "image_source": { "path": "images/d28b5eeace7b68cdfa9f494a081df2373ce3fb017eb7a6cac64d7c94c214ccfe.jpg" },
+            "content": "",
+            "image_caption": [],
+            "image_footnote": []
+          },
+          "bbox": [65, 71, 340, 161]
+        },
+        {
+          "type": "image",
+          "content": {
+            "image_source": { "path": "images/e4468d3c22aa0181438bd09a73a46c3b11af525ef81dd108c96d28376ff75dc9.jpg" },
+            "content": "",
+            "image_caption": [],
+            "image_footnote": []
+          },
+          "bbox": [72, 161, 347, 272]
+        },
+        {
+          "type": "image",
+          "content": {
+            "image_source": { "path": "images/36c0fba93f4c782182d304098f0f06c912668c525f8b0dd395ca1212506f59f5.jpg" },
+            "content": "",
+            "image_caption": [{ "type": "text", "content": "FIGURE 5.5" }],
+            "image_footnote": []
+          },
+          "bbox": [77, 274, 352, 378]
+        },
+        {
+          "type": "paragraph",
+          "content": {
+            "paragraph_content": [
+              { "type": "text", "content": "Geometries for performing the Fourier transform operation with a positive lens." }
+            ]
+          },
+          "bbox": [373, 345, 915, 381]
+        }
+      ]
+    }
+  ]
+}
