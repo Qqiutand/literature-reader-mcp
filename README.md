@@ -1,7 +1,46 @@
 # Literature Reader MCP
 
-**A self-hosted, local-first academic library & Model Context Protocol (MCP) server for textbooks and papers.**  
-Import, organize, and read PDFs & EPUBs in a Swiss-editorial browser workspace while granting AI coding/research agents (`Codex`, `Claude Code`, `Antigravity`, `pi`) scoped, citation-accurate access to curated booklists—with human-in-the-loop approval for every library write.
+**A self-hosted, local-first academic library & Model Context Protocol (MCP) server built for deep STEM textbook and paper study.**  
+Organize PDFs & EPUBs in a Swiss-editorial browser workspace, and grant AI coding/research agents (`Antigravity`, `Claude Code`, `Codex`, `pi`) **booklist-scoped, formula-intact, citation-accurate** access to original texts—with strict evidence separation and human-in-the-loop approval for every library write.
+
+[English Overview](#english-overview) · [中文完整说明](#中文完整说明) · [设计理念与架构详解](./docs/architecture-and-features.md) · [Changelog](./CHANGELOG.md)
+
+---
+
+## UI Showcase
+
+![Swiss Academic Library Shelf](./docs/screenshots/01-library-shelf.png)
+
+| Warm-Paper Structured Reader (KaTeX + Outline) | `Ctrl / Cmd + K` Full-Text Search (Books & Notes) |
+| :---: | :---: |
+| ![Structured Reader with KaTeX and Outline](./docs/screenshots/02-structured-reader.png) | ![Full-Text Search across Books and Notes](./docs/screenshots/03-fulltext-search.png) |
+| **Scoped Keys & 1-Click Client Installer** | **Human-in-the-Loop Proposal Approvals** |
+| ![Scoped Keys and Antigravity 3-File Plugin](./docs/screenshots/04-scoped-keys-antigravity.png) | ![Human-in-the-Loop Approvals Queue](./docs/screenshots/05-human-approval.png) |
+
+> All screenshots above are generated from a synthetic demo library via [`scripts/generate-showcase.ts`](./scripts/generate-showcase.ts).
+
+---
+
+## Why Literature Reader MCP?
+
+Most AI reading tools either chunk entire libraries into disconnected vector RAG snippets or lock your reading inside a closed web chatbox. **Literature Reader MCP** pairs a curated academic reader with your everyday local coding/research agents:
+
+| Pain Point in STEM Deep Reading | Generic Vector RAG / PDF Extractors | Literature Reader MCP |
+| --- | --- | --- |
+| **Cross-topic noise** | Searching *kernel*, *duality*, or *entropy* mixes unrelated books | **Booklist (`Set`) & dynamic-folder token isolation** locks each workspace to 2–5 core references |
+| **Broken theorems & equations** | Fixed-size chunking or naive PDF text extraction mangles formulas and cuts lemmas from proofs | **Outline `[startOrdinal, endOrdinal)` ranges + automatic adjacent equation recall (`adjacentEquations`)** |
+| **AI note vs. source confusion** | AI summaries get re-indexed alongside original paragraphs | **Strict evidence tagging**: AI summaries (`summaryIsSourceText: false`, auto-marked `stale` on re-parse) & notes never masquerade as source text |
+| **Unsafe library mutations** | Agents directly rewrite folders or files | **Human-in-the-loop proposals**: organization, cleanup, booklists, and notes require browser approval |
+| **Tablet / remote reading** | Heavy raw PDFs fail in mobile `<iframe>` embeds and burn SSH/Tailscale bandwidth | **Sliding-window `[p - 2, p + 10]` progressive JPEG PDF streamer**, eye-care tones, and lossless raw LaTeX copy |
+
+```mermaid
+flowchart LR
+  Src["PDF (MinerU) · EPUB · Zotero Sync"] --> Core["Canonical Blocks · Outline Tree · SQLite FTS5"]
+  Core --> Web["Swiss Editorial Web Workspace (KaTeX · Streaming PDF · Ctrl+K)"]
+  Core -->|"Scoped Bearer /mcp (Sets + Adjacent Equations + Figures)"| Agents["Antigravity (1x Default Agent) · Claude Code · Codex · pi"]
+  Agents -->|"Verify & synthesize into local notes"| Notes["Project context.md & Code"]
+  Agents -->|"propose_* batches"| Approvals["Browser Approval Queue"]
+```
 
 ---
 
@@ -9,7 +48,9 @@ Import, organize, and read PDFs & EPUBs in a Swiss-editorial browser workspace w
 
 ### Key Capabilities
 
-- **Scoped MCP Access by Booklist (`Sets`) & Dynamic Folders**: Isolate each course or research project with its own Bearer token. Grant individual booklists, dynamic booklist folders (with optional recursion), or full-library access (`set_all_library`).
+- **Scoped MCP Access by Booklist (`Sets`) & Dynamic Folders**: Isolate each course or research project with its own Bearer token. Grant individual booklists, dynamic booklist folders (with optional recursion), or full-library access (`set_all_library`). Edit scopes anytime without rotating tokens.
+- **Section-Intact Reading & Adjacent Equation Recall**: Agents navigate via `reader_get_outline` (`[startOrdinal, endOrdinal)`) and cursor-paginated `reader_read_passage`, while `reader_search_passages` automatically attaches adjacent standalone `equation` blocks (`adjacentEquations`) so theorem intros never lose their formulas.
+- **Native Multimodal Figures (`reader_get_figure`)**: Inline delivery of original book figures (`sha256/...`, up to 1 MiB) with caption and page metadata in one tool call.
 - **Swiss Academic Print Web Workspace**:
   - **Contextual 3-Mode Sidebar** (`Library` / `Sets` / `Keys`) preserving Zotero-grade compact folder trees without double-sidebar clutter.
   - **Real Cover Thumbnails**: Automatic page-1 PDF cover rendering (via `poppler` `pdftoppm`) and embedded EPUB cover extraction, cached immutably by SHA-256 content hash, with deterministic clothbound/folio fallbacks.
@@ -37,7 +78,7 @@ Open <http://127.0.0.1:3210>. Data is stored outside the repository at `~/.local
 
 ## 中文完整说明
 
-独立的本地学术文献库与 MCP 服务：在浏览器中导入、按多分支目录和专题书单管理 PDF／EPUB，通过 MCP 让 AI 精确检索和精读指定书单，或在网页审批保护下协助整理分类、书单与读书笔记。
+独立的本地学术文献库与 MCP 服务：在浏览器中导入、按多分支目录和专题书单管理 PDF／EPUB，通过 MCP 让 AI 精确检索和精读指定书单，或在网页审批保护下协助整理分类、书单与读书笔记。深度设计解析可查看 [设计理念与架构详解](./docs/architecture-and-features.md)。
 
 ### 启动与安装
 
@@ -94,7 +135,7 @@ MCP 端点：`http://127.0.0.1:3210/mcp`（Streamable HTTP + `Authorization: Bea
 
 | 权限 | 暴露的 MCP 工具 | 生效方式 |
 | --- | --- | --- |
-| 读取文献 | `reader_list_sets`、`reader_list_documents`、`reader_get_outline`、`reader_search_passages`、`reader_read_passage`、`reader_get_figure`、`reader_list_attachments`、`reader_read_attachment` | 直接生效 |
+| 读取文献 | `reader_list_sets`、`reader_list_documents`、`reader_get_outline`、`reader_search_passages`（自动附带相邻公式块 `adjacentEquations`）、`reader_read_passage`、`reader_get_figure`、`reader_list_attachments`、`reader_read_attachment` | 直接生效 |
 | 导出原文 | `reader_export_markdown`、`reader_export_asset`、`reader_export_archive` | 直接生效 |
 | 修改标题与作者 | `reader_rename_document`（带 `expectedVersion` 乐观锁） | 直接生效 |
 | 维护概要 | `reader_write_summary`（独立标记 AI／人工来源，不冒充原文摘要） | 直接生效 |
