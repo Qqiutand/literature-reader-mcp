@@ -400,8 +400,8 @@ function ConfigurationPage({
               {client === 'antigravity' ? (
                 <>
                   <p className="muted">
-                    工作区插件：写入 <code>{locations.antigravity}</code> 下的 4 个文件，
-                    Antigravity 打开该项目时自动加载，修改后下一轮对话热更新。
+                    工作区插件：写入 <code>{locations.antigravity}</code> 下的{' '}
+                    {Object.keys(key.configurations.antigravity?.files ?? {}).length || 3} 个文件（MCP 工具与常驻规则，默认 Agent 按 1 倍配额自动加载），Antigravity 打开该项目时自动加载，修改后下一轮对话热更新。
                   </p>
                   <pre className="config-code">{antigravityFilesText(key.configurations.antigravity)}</pre>
                   <div className="row">
@@ -577,14 +577,21 @@ function ConfigurationPage({
                   <p className="warning">该文件夹未检测到普通 Git 仓库；请自行避免提交带密钥的配置。</p>
                 )}
                 {preview.files ? (
-                  preview.files.map((file: any) => (
-                    <details key={file.relative} open={file.relative === 'mcp_config.json'}>
-                      <summary>
-                        {file.relative} {file.before !== null && '（已存在，将被替换）'}
-                      </summary>
-                      <pre>{file.after}</pre>
-                    </details>
-                  ))
+                  <>
+                    {preview.files.map((file: any) => (
+                      <details key={file.relative} open={file.relative === 'mcp_config.json'}>
+                        <summary>
+                          {file.relative} {file.before !== null && '（已存在，将被替换）'}
+                        </summary>
+                        <pre>{file.after}</pre>
+                      </details>
+                    ))}
+                    {preview.removedFiles?.map((rel: string) => (
+                      <p key={rel} className="muted">
+                        将自动备份并移除旧版遗留文件：<code>{rel}</code>
+                      </p>
+                    ))}
+                  </>
                 ) : (
                   <>
                     <details>

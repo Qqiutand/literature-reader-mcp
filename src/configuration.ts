@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir, lstat, realpath, rename, copyFile, rm } from 'node:fs/promises'
+import { readFile, writeFile, mkdir, lstat, realpath, rename, copyFile, rm, rmdir } from 'node:fs/promises'
 import { resolve, join, dirname, relative, parse as parsePath, sep } from 'node:path'
 import { homedir } from 'node:os'
 import { createHash, randomBytes } from 'node:crypto'
@@ -27,10 +27,7 @@ export const installSchema = z
   .strict()
 export type InstallInput = z.infer<typeof installSchema>
 const digest = (s: string) => createHash('sha256').update(s).digest('hex')
-const legacyEntryName = (keyId: string) => `literature_reader_${keyId.replace(/^key_/, '').slice(0, 12)}`
-// Antigravity prefixes tool names with mcp_<server>_; the combined name must fit 64 characters.
-const entryName = (keyId: string, client: InstallInput['client']) =>
-  client === 'antigravity' ? `lr_${keyId.replace(/^key_/, '').slice(0, 12)}` : legacyEntryName(keyId)
+const entryName = (keyId: string) => `literature_reader_${keyId.replace(/^key_/, '').slice(0, 12)}`
 /** One Antigravity workspace plugin: eager tool list plus the files that carry it. */
 export function antigravityBundle(
   key: { id: string; token_secret: string; permissions?: readonly string[] },
@@ -57,30 +54,20 @@ export function antigravityBundle(
         },
       },
     }
-  const agent = `---
-name: literature-reader
-description: 纯文献学习助教：只挂载 Literature Reader 原生 MCP 工具与笔记读写能力。
-model: inherit
-mainAgent: true
-subagent: true
-tools:
-  - read_file
-  - edit_file
-  - write_file
----
-
-你是一位专注于课程文献与学术原著精读的学习助教。
-
-## 核心工作流
-1. **原文核验优先**：回答概念、定理、公式或章节脉络问题前，直接调用已挂载的 \`mcp_${serverName}_reader_*\` 工具（先 \`reader_list_sets\` 拿 \`setRef\`，再检索并精读原文）。AI 概要仅供参考，不能当作原文证据。
-2. **纯粹阅读环境**：不要探查工作区内的原始 PDF、OCR 临时目录或其他杂乱文件。
-3. **上下文沉淀**：本地文件只读写 \`context.md\`（以及用户显式指定的笔记），精读完关键章节后把经原文核验的脉络增量写回。
-`
+  const toolCallGuide =
+    exposure === 'direct'
+      ? `直接一步调用已挂载的原生工具 \`mcp_${serverName}_reader_*\`（如 \`mcp_${serverName}_reader_list_sets\`、\`mcp_${serverName}_reader_get_outline\`、\`mcp_${serverName}_reader_search_passages\`、\`mcp_${serverName}_reader_read_passage\`、\`mcp_${serverName}_reader_get_figure\`）`
+      : `通过 \`call_mcp_tool\` 调用 \`${serverName}\` 服务下的 \`reader_*\` 工具（如 \`reader_list_sets\`、\`reader_get_outline\`、\`reader_search_passages\`、\`reader_read_passage\`、\`reader_get_figure\`）`
   const rules = `# 纯文献学习工作区规范
 
-1. **优先调用原生 MCP 工具**：本工作区已挂载 \`${serverName}\` 文献服务。回答任何概念、定理或公式问题前，先调用 \`reader_list_sets\` 获取 \`setRef\`，再检索并阅读原文正文，以原文为唯一依据（AI 概要非原文证据）。
+你是一位专注于课程文献与学术原著精读的学习助教。本工作区已挂载 \`${serverName}\` 文献服务。
+
+1. **主动调用文献工具（原文核验优先）**：遇到任何概念、定义、定理、公式推导、书中插图、章节脉络或跨书对比问题，无需先征求同意，立即${toolCallGuide}核查原文：
+   - 首轮调用 \`reader_list_sets\` 获取授权 \`setRef\` 并在会话内复用；
+   - 用 \`reader_get_outline\` 定位章节 \`[startOrdinal, endOrdinal)\`，或用 \`reader_search_passages\` 检索关键词（自动附带紧邻公式块）；
+   - 用 \`reader_read_passage\` 精读原文段落，遇到 \`[图] … assetRef=sha256/…\` 时主动调用 \`reader_get_figure\` 查看原图。以原文块为唯一直接证据（AI 概要与附件笔记仅供参考，非主文献原文）。
 2. **工作区静默降噪**：不要用 \`run_command\` 扫描本地目录，也不要读取工作区内的原始 PDF、OCR 导出、解析中间目录或脚本。
-3. **笔记沉淀白名单**：本地文件默认只读写 \`context.md\`（或用户显式指定的文件）。
+3. **笔记沉淀白名单**：本地文件默认只读写 \`context.md\`（以及用户显式指定的笔记文件），精读核验后按需将清晰脉络增量沉淀回笔记。
 `
   return {
     serverKey,
@@ -90,7 +77,6 @@ tools:
     files: {
       'plugin.json': JSON.stringify(plugin, null, 2) + '\n',
       'mcp_config.json': JSON.stringify(mcpConfig, null, 2) + '\n',
-      'agents/literature-reader.md': agent,
       'rules/AGENTS.md': rules,
     } as Record<string, string>,
   }
@@ -112,7 +98,7 @@ export function configuration(
       exposure,
     }
   }
-  const name = entryName(key.id, client),
+  const name = entryName(key.id),
     auth = `Bearer ${key.token_secret}`
   const entry = client === 'codex' ? { url, http_headers: { Authorization: auth } } : { type: 'http', url, headers: { Authorization: auth } }
   const object = client === 'codex' ? { mcp_servers: { [name]: entry } } : { mcpServers: { [name]: entry } }
@@ -155,6 +141,7 @@ interface Preview {
   ignoreAfter?: string
   kind?: 'file' | 'plugin'
   files?: { relative: string; path: string; before: string | null; after: string }[]
+  obsoleteFiles?: { relative: string; path: string; before: string }[]
   installedFiles?: Record<string, string>
 }
 export class Installer {
@@ -245,7 +232,16 @@ export class Installer {
         after,
       })),
     )
-    const conflict = files.some((file) => file.before !== null),
+    const legacyAgentRel = 'agents/literature-reader.md',
+      legacyAgentPath = join(dir, legacyAgentRel),
+      legacyAgentBefore = await readOptional(legacyAgentPath)
+    const obsoleteFiles =
+      legacyAgentBefore !== null
+        ? [{ relative: legacyAgentRel, path: legacyAgentPath, before: legacyAgentBefore }]
+        : []
+    const hasLegacyWorkspaceMcp =
+      (await readOptional(join(resolve(input.workspace), '.agents/mcp_config.json'))) !== null
+    const conflict = files.some((file) => file.before !== null) || obsoleteFiles.length > 0,
       id = randomBytes(20).toString('hex'),
       p: Preview = {
         id,
@@ -257,6 +253,7 @@ export class Installer {
         keyHash: key.token_hash,
         kind: 'plugin',
         files,
+        obsoleteFiles,
       }
     if (input.gitIgnore && input.scope === 'workspace')
       await this.planIgnore(p, resolve(input.workspace), [
@@ -271,18 +268,24 @@ export class Installer {
       kind: 'plugin' as const,
       path: dir,
       files,
+      removedFiles: obsoleteFiles.map((file) => file.relative),
       conflict,
       ignoredLocally: !!p.ignorePath,
       serverName: bundle.serverName,
       exposure: bundle.exposure,
       toolCount: bundle.tools.length,
       notice:
-        `Antigravity 工作区插件：写入 ${files.length} 个文件，` +
+        `Antigravity 工作区插件：写入 ${files.length} 个文件（仅含 MCP 与规则，使用默认 Agent 保持 1 倍配额消耗），` +
         (bundle.exposure === 'direct'
           ? `当前密钥的 ${bundle.tools.length} 个工具直接声明（eager），模型可一步调用。`
           : '按需加载（lazy），不写入 eager 名单，模型需先取工具定义再调用。') +
+        (obsoleteFiles.length
+          ? ' 检测到旧版自定义 Agent（agents/literature-reader.md），替换安装时将自动备份并移除以避免 4 倍配额消耗。'
+          : '') +
         ' 插件必须在项目文件夹内，客户端打开该文件夹时自动加载并热更新。' +
-        ' 旧版 .agents/mcp_config.json 不会被改动；若仍存在，建议手动删除以免重复连接。',
+        (hasLegacyWorkspaceMcp
+          ? ' 检测到工作区存在旧版 .agents/mcp_config.json（未自动改动）；若其中仍有旧文献连接，建议手动清理以免重复连接。'
+          : ''),
     }
   }
   async preview(input: InstallInput) {
@@ -344,17 +347,24 @@ export class Installer {
   }
   /** Writes the plugin files, backing up whatever already existed under the workspace. */
   private async installPlugin(p: Preview) {
-    const dir = await this.pluginDir(p.input)
+    const dir = await this.pluginDir(p.input),
+      obsolete = p.obsoleteFiles ?? []
     for (const file of p.files!)
       if ((await readOptional(file.path)) !== file.before)
         throw new AppError('CONFLICT', '插件文件已被其他程序修改，请重新预览', 409)
-    if (!p.input.replace && p.files!.some((file) => file.before !== null))
+    for (const file of obsolete)
+      if ((await readOptional(file.path)) !== file.before)
+        throw new AppError('CONFLICT', '插件文件已被其他程序修改，请重新预览', 409)
+    if (!p.input.replace && (p.files!.some((file) => file.before !== null) || obsolete.length > 0))
       throw new AppError('CONFLICT', '插件目录中已有同名文件；需勾选替换后重新预览', 409)
     if (p.ignorePath && (await readOptional(p.ignorePath)) !== p.ignoreBefore)
       throw new AppError('CONFLICT', 'Git 忽略规则已变化，请重新预览', 409)
     const workspace = await realpath(p.input.workspace),
       backupDir = join(workspace, '.literature-reader-backups'),
-      existing = p.files!.filter((file) => file.before !== null)
+      existing = [
+        ...p.files!.filter((file) => file.before !== null),
+        ...obsolete,
+      ]
     if (existing.length) {
       await mkdir(backupDir, { recursive: true, mode: 0o700 })
       p.backup = join(backupDir, `${Date.now()}-${p.id}`)
@@ -372,6 +382,11 @@ export class Installer {
       await mkdir(dirname(file.path), { recursive: true, mode: 0o700 })
       await rejectSymlinks(file.path)
       await atomicWrite(file.path, file.after)
+    }
+    for (const file of obsolete) {
+      await rejectSymlinks(file.path)
+      await rm(file.path, { force: true })
+      await rmdir(dirname(file.path)).catch(() => {})
     }
     p.installedFiles = Object.fromEntries(p.files!.map((file) => [file.relative, digest(file.after)]))
     p.installedHash = digest(JSON.stringify(p.installedFiles))
@@ -392,6 +407,10 @@ export class Installer {
       if (file.before === null) await rm(file.path, { force: true })
       else await atomicWrite(file.path, file.before)
     }
+    for (const file of p.obsoleteFiles ?? []) {
+      await mkdir(dirname(file.path), { recursive: true, mode: 0o700 })
+      await atomicWrite(file.path, file.before)
+    }
     this.previews.delete(p.id)
     return { path: p.path, restored: true }
   }
@@ -407,12 +426,7 @@ export class Installer {
       throw new AppError('CONFLICT', '配置文件已被其他程序修改，请重新预览', 409)
     const existing = p.before ? (p.input.client === 'codex' ? parse(p.before) : JSON.parse(p.before)) : {}
     const field = p.input.client === 'codex' ? 'mcp_servers' : 'mcpServers'
-    if (
-      (Object.hasOwn(existing[field] ?? {}, entryName(p.input.keyId, p.input.client)) ||
-        (p.input.client === 'antigravity' &&
-          Object.hasOwn(existing[field] ?? {}, legacyEntryName(p.input.keyId)))) &&
-      !p.input.replace
-    )
+    if (Object.hasOwn(existing[field] ?? {}, entryName(p.input.keyId)) && !p.input.replace)
       throw new AppError('CONFLICT', '已有同名 MCP；需勾选替换后重新预览', 409)
     if (p.ignorePath && (await readOptional(p.ignorePath)) !== p.ignoreBefore)
       throw new AppError('CONFLICT', 'Git 忽略规则已变化，请重新预览', 409)
@@ -446,7 +460,7 @@ export class Installer {
     else {
       const data = p.input.client === 'codex' ? parse(p.after) : JSON.parse(p.after)
       delete data[p.input.client === 'codex' ? 'mcp_servers' : 'mcpServers'][
-        entryName(p.input.keyId, p.input.client)
+        entryName(p.input.keyId)
       ]
       await atomicWrite(
         p.path,

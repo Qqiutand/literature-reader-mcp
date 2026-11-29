@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdir, readFile, writeFile, symlink } from 'node:fs/promises'
+import { lstat, mkdir, readFile, writeFile, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
@@ -41,7 +41,6 @@ describe('client configuration', () => {
       const config = configuration('antigravity', key, 'http://localhost:3210/mcp')
       const files = config.files!
       expect(Object.keys(files).sort()).toEqual([
-        'agents/literature-reader.md',
         'mcp_config.json',
         'plugin.json',
         'rules/AGENTS.md',
@@ -62,12 +61,16 @@ describe('client configuration', () => {
       // Manage-only tools are excluded because this key only has read.
       expect(tools).not.toContain('reader_propose_organization')
       expect(server.tools.reader_read_passage).toEqual({ eager: true })
-      expect(files['agents/literature-reader.md']).toContain(`mcp_${config.serverName}_reader_*`)
-      expect(files['agents/literature-reader.md']).toContain('mainAgent: true')
+      expect(files['agents/literature-reader.md']).toBeUndefined()
       expect(files['rules/AGENTS.md']).toContain(config.serverName)
+      expect(files['rules/AGENTS.md']).toContain(`mcp_${config.serverName}_reader_*`)
+      expect(files['rules/AGENTS.md']).toContain('reader_list_sets')
+      expect(files['rules/AGENTS.md']).toContain('reader_get_figure')
 
       const lazy = configuration('antigravity', key, 'http://localhost:3210/mcp', 'lazy')
       expect(JSON.parse(lazy.files!['mcp_config.json']).mcpServers[lazy.name].tools).toBeUndefined()
+      expect(lazy.files!['rules/AGENTS.md']).toContain('call_mcp_tool')
+      expect(lazy.files!['rules/AGENTS.md']).toContain(lazy.serverName)
     } finally {
       store.close()
     }
@@ -99,15 +102,14 @@ describe('client configuration', () => {
       expect(preview.kind).toBe('plugin')
       expect(preview.path).toBe(join(workspace, antigravityPluginDir))
       expect(preview.files.map((file: any) => file.relative).sort()).toEqual([
-        'agents/literature-reader.md',
         'mcp_config.json',
         'plugin.json',
         'rules/AGENTS.md',
       ])
       expect(preview.conflict).toBe(false)
-      expect(preview.notice).toContain('旧版 .agents/mcp_config.json 不会被改动')
+      expect(preview.notice).not.toContain('.agents/mcp_config.json')
       const installed: any = await installer.install(preview.id)
-      expect(installed.files).toHaveLength(4)
+      expect(installed.files).toHaveLength(3)
       expect(await read(join(workspace, antigravityPluginDir, 'plugin.json'))).toContain('Literature Reader')
       expect(await read(join(workspace, antigravityPluginDir, 'mcp_config.json'))).toContain(key.token_secret)
       expect(await read(global)).toBe(before)
@@ -118,6 +120,19 @@ describe('client configuration', () => {
       await expect(read(join(workspace, antigravityPluginDir, 'plugin.json'))).rejects.toThrow()
       await expect(read(join(workspace, antigravityPluginDir, 'rules/AGENTS.md'))).rejects.toThrow()
       expect(await read(global)).toBe(before)
+
+      // Legacy workspace .agents/mcp_config.json triggers an explicit cleanup reminder in notice
+      await mkdir(join(workspace, '.agents'), { recursive: true })
+      await writeFile(join(workspace, '.agents/mcp_config.json'), '{}')
+      const withLegacyPreview: any = await installer.preview({
+        client: 'antigravity',
+        scope: 'workspace',
+        workspace,
+        keyId: key.id,
+        replace: false,
+        gitIgnore: false,
+      })
+      expect(withLegacyPreview.notice).toContain('.agents/mcp_config.json')
     } finally {
       store.close()
     }
@@ -151,6 +166,21 @@ describe('client configuration', () => {
       await expect(
         installer.preview({ ...input, scope: 'global' }),
       ).rejects.toThrow(/工作区插件/)
+
+      // Legacy agents/literature-reader.md is backed up and removed on replace, and restored on undo
+      const legacyAgentPath = join(workspace, antigravityPluginDir, 'agents/literature-reader.md')
+      await mkdir(join(legacyAgentPath, '..'), { recursive: true })
+      await writeFile(legacyAgentPath, '---\nname: literature-reader\n---\nlegacy')
+      const cleanupPreview: any = await installer.preview({ ...input, replace: true })
+      expect(cleanupPreview.conflict).toBe(true)
+      expect(cleanupPreview.removedFiles).toEqual(['agents/literature-reader.md'])
+      expect(cleanupPreview.notice).toContain('agents/literature-reader.md')
+      const cleaned: any = await installer.install(cleanupPreview.id)
+      await expect(read(legacyAgentPath)).rejects.toThrow()
+      await expect(lstat(join(workspace, antigravityPluginDir, 'agents'))).rejects.toThrow()
+      expect(await read(join(cleaned.backup!, 'agents__literature-reader.md'))).toContain('legacy')
+      await installer.undo(cleaned.undoId)
+      expect(await read(legacyAgentPath)).toContain('legacy')
     } finally {
       store.close()
     }

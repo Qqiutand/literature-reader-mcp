@@ -123,7 +123,7 @@ MCP 端点：`http://127.0.0.1:3210/mcp`（Streamable HTTP + `Authorization: Bea
 | --- | --- | --- |
 | Codex | `.codex/config.toml` | `~/.codex/config.toml` |
 | Claude Code | `.mcp.json` | `~/.claude.json` |
-| Antigravity | `.agents/plugins/literature-reader/`（4 文件热加载插件） | 仅工作区 |
+| Antigravity | `.agents/plugins/literature-reader/`（3 文件热加载插件：MCP + 规则，使用默认 Agent 保持 1x 配额） | 仅工作区 |
 | pi | `.pi/mcp.json` | `~/.pi/agent/mcp.json` |
 
 管理页支持先预览合并差异、自动备份原文件并可选写入 `.git/info/exclude` 防止误提交密钥，1 小时内支持一键撤销安装。
