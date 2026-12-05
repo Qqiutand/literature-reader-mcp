@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, date, download, folderPath, inFolder, permissionLabels, stateLabels, type Snapshot } from './api.ts'
 import { SetGrantPicker } from './SetFolders.tsx'
 import { Copy, Download, Modal } from './components.tsx'
@@ -304,7 +304,7 @@ function ConfigurationPage({
 }) {
   const [key, setKey] = useState<any>(),
     [client, setClient] = useState('codex'),
-    [scope, setScope] = useState('workspace'),
+    [chosenScope, setScope] = useState('workspace'),
     [workspace, setWorkspace] = useState(''),
     [exposure, setExposure] = useState<'direct' | 'lazy'>('direct'),
     [replace, setReplace] = useState(false),
@@ -314,13 +314,17 @@ function ConfigurationPage({
     [folders, setFolders] = useState<any>(),
     [folderLoading, setFolderLoading] = useState(false),
     [folderError, setFolderError] = useState(''),
-    [busy, setBusy] = useState(false)
+    [busy, setBusy] = useState(false),
+    previewSeq = useRef(0)
+  // Antigravity only supports workspace plugins; a leftover "global" choice from another client must not leak through.
+  const scope = client === 'antigravity' ? 'workspace' : chosenScope
   useEffect(() => {
     api('/keys/' + keyId + (exposure === 'lazy' ? '?exposure=lazy' : ''))
       .then(setKey)
       .catch((e) => notify(e.message))
   }, [keyId, exposure])
   useEffect(() => {
+    previewSeq.current += 1
     setPreview(undefined)
   }, [client, scope, workspace, replace, gitIgnore, exposure])
   async function browseFolders(path = '') {
@@ -543,18 +547,19 @@ function ConfigurationPage({
               disabled={busy || (scope === 'workspace' && !workspace)}
               onClick={async () => {
                 setBusy(true)
+                const seq = ++previewSeq.current
                 try {
-                  setPreview(
-                    await api('/configuration/preview', {
-                      client,
-                      scope,
-                      workspace,
-                      keyId,
-                      replace,
-                      gitIgnore,
-                      exposure,
-                    }),
-                  )
+                  const result = await api('/configuration/preview', {
+                    client,
+                    scope,
+                    workspace,
+                    keyId,
+                    replace,
+                    gitIgnore,
+                    exposure,
+                  })
+                  // Options changed while waiting: discard the stale preview instead of showing mismatched files.
+                  if (seq === previewSeq.current) setPreview(result)
                 } catch (e) {
                   notify((e as Error).message)
                 } finally {
@@ -614,7 +619,9 @@ function ConfigurationPage({
                       setPreview(undefined)
                       notify('配置已写入，请在客户端刷新 MCP')
                     } catch (e) {
-                      notify((e as Error).message)
+                      // Expired, already-used or conflicting previews cannot be retried; force a fresh preview.
+                      setPreview(undefined)
+                      notify((e as Error).message + '（请重新点击「预览将写入的配置」）')
                     } finally {
                       setBusy(false)
                     }
