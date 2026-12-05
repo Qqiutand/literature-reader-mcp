@@ -984,6 +984,15 @@ export class Store {
     )
     return row?.ordinal ?? 0
   }
+  private hasBlockBefore(docId: string, beforeOrdinal: number): boolean {
+    return Boolean(
+      this.get<{ 1: number }>(
+        'SELECT 1 FROM chunks WHERE document_id=? AND ordinal < ? LIMIT 1',
+        docId,
+        beforeOrdinal,
+      ),
+    )
+  }
   read(docId: string, start = 0, charOffset = 0, maxChars = 12000, endOrdinal?: number) {
     const doc = this.document(docId)
     if (doc.state !== 'ready') throw new AppError('NOT_READY', '文献尚未完成解析', 409)
@@ -1017,7 +1026,33 @@ export class Store {
       this.blocks(docId, rows[63].ordinal + 1, 1).length
     )
       next = { startOrdinal: rows[63].ordinal + 1, charOffset: 0 }
-    return { documentRef: docId, blocks: result, next, truncated: next !== null }
+    const firstOrdinal = result.length > 0 ? result[0].ordinal : start
+    const prev = firstOrdinal > 0 && this.hasBlockBefore(docId, firstOrdinal) ? firstOrdinal : null
+    return { documentRef: docId, blocks: result, next, prev, truncated: next !== null }
+  }
+  /** Reads up to maxChars of blocks immediately preceding beforeOrdinal, in ascending order. */
+  readBefore(docId: string, beforeOrdinal: number, maxChars = 12000) {
+    const doc = this.document(docId)
+    if (doc.state !== 'ready') throw new AppError('NOT_READY', '文献尚未完成解析', 409)
+    if (beforeOrdinal <= 0) return { documentRef: docId, blocks: [], prev: null }
+    const rows = this.all<{ data: string }>(
+      'SELECT data FROM chunks WHERE document_id=? AND ordinal < ? ORDER BY ordinal DESC LIMIT 64',
+      docId,
+      beforeOrdinal,
+    ).map((r) => JSON.parse(r.data) as StudyBlock)
+    const result: any[] = []
+    let remaining = maxChars
+    for (const block of rows) {
+      result.push({ ...block, charOffset: 0 })
+      remaining -= block.text.length
+      if (remaining <= 0) break
+    }
+    result.reverse()
+    const prev =
+      result.length > 0 && result[0].ordinal > 0 && this.hasBlockBefore(docId, result[0].ordinal)
+        ? result[0].ordinal
+        : null
+    return { documentRef: docId, blocks: result, prev }
   }
   search(docIds: string[], query: string, limit = 10, offset = 0, noteParents: string[] = []) {
     if (docIds.length === 0) return { results: [], nextOffset: null }

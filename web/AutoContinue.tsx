@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 
-/** Load only when the reader approaches the end, keeping server-side pagination intact. */
+/** Load only when the reader approaches the edge, keeping server-side pagination intact. */
 export default function AutoContinue({
   cursorKey,
   onLoad,
+  direction = 'down',
 }: {
   cursorKey: string
   onLoad: (signal: AbortSignal) => Promise<void>
+  direction?: 'down' | 'up'
 }) {
   const sentinel = useRef<HTMLDivElement>(null)
   const load = useRef(onLoad)
@@ -32,7 +34,7 @@ export default function AutoContinue({
       } catch (e) {
         if (!controller.signal.aborted) {
           failed = true
-          setError((e as Error).message || '后续内容加载失败')
+          setError((e as Error).message || (direction === 'up' ? '前面内容加载失败' : '后续内容加载失败'))
         }
       } finally {
         pending = false
@@ -50,14 +52,14 @@ export default function AutoContinue({
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) void run()
       },
-      { root, rootMargin: '0px 0px 320px 0px' },
+      { root, rootMargin: direction === 'up' ? '320px 0px 0px 0px' : '0px 0px 320px 0px' },
     )
     observer.observe(node)
     return () => {
       controller.abort()
       observer.disconnect()
     }
-  }, [cursorKey])
+  }, [cursorKey, direction])
 
   return (
     <div ref={sentinel} className="auto-continue" aria-live="polite">
@@ -66,7 +68,11 @@ export default function AutoContinue({
           <span>{error}</span> <button onClick={() => retry.current()}>重试加载</button>
         </>
       ) : loading ? (
-        '正在加载后续内容…'
+        direction === 'up' ? (
+          '正在加载前面内容…'
+        ) : (
+          '正在加载后续内容…'
+        )
       ) : null}
     </div>
   )

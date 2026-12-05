@@ -456,8 +456,13 @@ export async function createApp(options: AppOptions) {
       .object({
         startOrdinal: z.coerce.number().int().min(0).default(0),
         charOffset: z.coerce.number().int().min(0).default(0),
+        beforeOrdinal: z.coerce.number().int().min(0).optional(),
       })
       .parse(req.query)
+    if (a.beforeOrdinal !== undefined) {
+      res.json(store.readBefore(String(req.params.id), a.beforeOrdinal, 24000))
+      return
+    }
     res.json(store.read(String(req.params.id), a.startOrdinal, a.charOffset, 24000))
   })
   app.get('/api/documents/:id/file', (req, res, next) => {

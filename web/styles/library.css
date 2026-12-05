@@ -355,6 +355,7 @@
 .structured,
 .info-form {
   overflow: auto;
+  overflow-anchor: none;
   padding: 18px 26px;
   flex: 1;
   min-height: 0;

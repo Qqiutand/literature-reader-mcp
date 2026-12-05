@@ -255,4 +255,38 @@ describe('page lookup', () => {
     expect(store.ordinalAtPage(doc.id, 3)).toBe(blocks[2].ordinal)
     expect(store.ordinalAtPage(doc.id, 99)).toBe(0)
   })
+  it('supports backward pagination with prev cursor and readBefore', async () => {
+    const { store } = await fixture()
+    opened.push(store)
+    const doc = store.addDocument({
+      filename: 'backward.pdf',
+      format: 'pdf',
+      hash: 'e'.repeat(64),
+      folderId: null,
+      setIds: [],
+    }).document
+    store.publish(
+      doc.id,
+      canonicalizeBlockDrafts([
+        { type: 'paragraph', page: 1, providerPageIndex: 0, text: 'aaaa' },
+        { type: 'paragraph', page: 2, providerPageIndex: 1, text: 'bbbb' },
+        { type: 'paragraph', page: 3, providerPageIndex: 2, text: 'cccc' },
+        { type: 'paragraph', page: 4, providerPageIndex: 3, text: 'dddd' },
+      ]),
+    )
+    const startAtZero = store.read(doc.id, 0, 0, 100)
+    expect(startAtZero.prev).toBeNull()
+
+    const fromPage4 = store.read(doc.id, 3, 0, 100)
+    expect(fromPage4.blocks.map((b) => b.ordinal)).toEqual([3])
+    expect(fromPage4.prev).toBe(3)
+
+    const prev1 = store.readBefore(doc.id, fromPage4.prev!, 8)
+    expect(prev1.blocks.map((b) => b.ordinal)).toEqual([1, 2])
+    expect(prev1.prev).toBe(1)
+
+    const prev2 = store.readBefore(doc.id, prev1.prev!, 8)
+    expect(prev2.blocks.map((b) => b.ordinal)).toEqual([0])
+    expect(prev2.prev).toBeNull()
+  })
 })
