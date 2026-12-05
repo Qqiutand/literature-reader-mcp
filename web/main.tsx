@@ -21,6 +21,7 @@ import { FolderSelect } from './FolderSelect.tsx'
 import DeleteAction from './DeleteAction.tsx'
 import { FolderTree, readCollapsedFolders, collapsedFoldersStorageKey } from './FolderTree.tsx'
 import { SidebarResizeHandle, useSidebarWidth } from './SidebarResize.tsx'
+import { loadLibraryFilter, saveLibraryFilter } from './readingPosition.ts'
 
 function App() {
   const initialParams = new URLSearchParams(location.search)
@@ -38,7 +39,9 @@ function App() {
     [loaded, setLoaded] = useState(initialCache.cached),
     [installPrompt, setInstallPrompt] = useState<any>(null),
     [view, setView] = useState(initialParams.get('view') === 'approvals' ? 'approvals' : 'library'),
-    [filter, setFilter] = useState({ kind: 'folder', id: 'all' }),
+    [filter, setFilter] = useState<{ kind: string; id: string }>(
+      () => loadLibraryFilter() ?? { kind: 'folder', id: 'all' },
+    ),
     [lastDocFolder, setLastDocFolder] = useState('all'),
     [setFolderScope, setSetFolderScope] = useState('all'),
     [collapsedSetFolders, setCollapsedSetFolders] = useState<Set<string>>(() => new Set()),
@@ -61,6 +64,18 @@ function App() {
     [collapsedFolders, setCollapsedFolders] = useState(readCollapsedFolders)
   const sidebarSize = useSidebarWidth()
   useEffect(() => {
+    saveLibraryFilter(filter)
+  }, [filter])
+  useEffect(() => {
+    // A remembered folder or booklist may have been deleted since the last visit.
+    if (!loaded || filter.id === 'all' || filter.id === 'none') return
+    const exists =
+      filter.kind === 'set'
+        ? state.sets.some((s) => s.id === filter.id)
+        : state.folders.some((f) => f.id === filter.id)
+    if (!exists) setFilter({ kind: 'folder', id: 'all' })
+  }, [loaded, filter, state.sets, state.folders])
+  useEffect(() => {
     try {
       localStorage.setItem(collapsedFoldersStorageKey, JSON.stringify([...collapsedFolders]))
     } catch {
@@ -74,7 +89,11 @@ function App() {
           if (next) setState(next)
           setLoaded(true)
         })
-        .catch((e) => setToast(e.message))
+        .catch((e) => {
+          // Network failure while the local service restarts: keep the current view and retry on the next poll.
+          if (e instanceof TypeError) return
+          setToast(e.message)
+        })
     }, [])
   useEffect(() => {
     bootstrap()

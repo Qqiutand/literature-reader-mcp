@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ePub from 'epubjs'
 import {
   api,
@@ -15,12 +15,15 @@ import { CopyBlockButton, StructuredBlockBody, handleStructuredCopy } from './St
 import { PdfStreamViewer, canEmbedNativePdf } from './PdfStreamViewer.tsx'
 import { FolderOptions, Modal } from './components.tsx'
 import AutoContinue from './AutoContinue.tsx'
+import { loadOpenDocument, loadReadingPosition, saveOpenDocument, saveReadingPosition } from './readingPosition.ts'
 import { FolderSelect, FolderIndex } from './FolderSelect.tsx'
 import DeleteAction from './DeleteAction.tsx'
 import { DocumentFolderBadges, DocumentFoldersDialog, FolderMultiSelect } from './DocumentFolders.tsx'
 import { SetMultiSelect } from './SetFolders.tsx'
 import { ZoteroSyncPanel } from './ZoteroSync.tsx'
 const Attachments = lazy(() => import('./Attachments.tsx'))
+
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 export function readerHref(docId: string, tab?: string, page?: number, ordinal?: number) {
   const params = new URLSearchParams({ doc: docId })
@@ -571,6 +574,7 @@ export function Preview({
   initialTab,
   initialPage,
   initialOrdinal,
+  quietRestore = false,
   onOpenSearch,
 }: {
   doc: any
@@ -582,6 +586,7 @@ export function Preview({
   initialTab?: string
   initialPage?: number
   initialOrdinal?: number
+  quietRestore?: boolean
   onOpenSearch?: () => void
 }) {
   const startPage = Math.max(1, Math.floor(initialPage || 1))
@@ -597,7 +602,7 @@ export function Preview({
     [streamPdf, setStreamPdf] = useState<boolean>(readPdfStreamPref),
     [pdfJumpSeq, setPdfJumpSeq] = useState(0),
     [detectedPageCount, setDetectedPageCount] = useState<number | null>(null),
-    [highlightOrdinal, setHighlightOrdinal] = useState<number | undefined>(initialOrdinal),
+    [highlightOrdinal, setHighlightOrdinal] = useState<number | undefined>(quietRestore ? undefined : initialOrdinal),
     [origin, setOrigin] = useState<{ start: number } | { page: number }>(() =>
       initialOriginFor(doc.format, startPage, initialOrdinal),
     ),
@@ -610,6 +615,7 @@ export function Preview({
     [summary, setSummary] = useState(doc.summary?.text ?? ''),
     [history, setHistory] = useState<any[] | null>(null),
     structuredRef = useRef<HTMLDivElement>(null),
+    prependAnchorRef = useRef<{ scrollHeight: number } | null>(null),
     anchor = useRef<{ ordinal: number; page: number } | null>(null),
     reveal = useRef<{ ordinal?: number; page?: number } | null>(
       initialOrdinal !== undefined ? { ordinal: initialOrdinal } : startPage > 1 ? { page: startPage } : null,
@@ -654,7 +660,7 @@ export function Preview({
     setSummary(doc.summary?.text ?? '')
     setContent(undefined)
     setDetectedPageCount(null)
-    setHighlightOrdinal(initialOrdinal)
+    setHighlightOrdinal(quietRestore ? undefined : initialOrdinal)
     checkedInitialOrdinal.current = false
     pendingEpubOrdinal.current = initialOrdinal
     pendingEpubPage.current = doc.format === 'epub' && p > 1 && initialOrdinal === undefined
@@ -665,6 +671,7 @@ export function Preview({
     setPdfJumpSeq((s) => s + 1)
     setHistory(null)
     anchor.current = null
+    prependAnchorRef.current = null
     reveal.current = initialOrdinal !== undefined ? { ordinal: initialOrdinal } : p > 1 ? { page: p } : null
   }, [doc.id, initialPage, initialTab, initialOrdinal])
   useEffect(() => {
@@ -747,6 +754,15 @@ export function Preview({
     for (const section of root.querySelectorAll<HTMLElement>('section.block')) observer.observe(section)
     return () => observer.disconnect()
   }, [content, tab, doc.id])
+  /** 向上补齐前序块后，同步补偿 scrollHeight 增量以保持当前阅读位置不跳动。 */
+  useIsomorphicLayoutEffect(() => {
+    const pending = prependAnchorRef.current
+    const root = structuredRef.current
+    if (!pending || !root) return
+    prependAnchorRef.current = null
+    const delta = root.scrollHeight - pending.scrollHeight
+    if (delta > 0) root.scrollTop += delta
+  }, [content])
   /** 内容就位后滚到目标块：页码跳转落在该页第一个块，切回结构内容落在离开时的块。 */
   useEffect(() => {
     const root = structuredRef.current,
@@ -764,6 +780,26 @@ export function Preview({
       reveal.current = null
     }
   }, [content, tab])
+  /** 记住阅读位置：服务重启或刷新页面后，可回到离开时的标签、页码与段落。 */
+  useEffect(() => {
+    if (doc.state !== 'ready') return
+    const save = () => {
+      const structured = tab === 'structured'
+      if (structured && !anchor.current) return
+      saveReadingPosition(doc.id, {
+        tab,
+        page: structured ? anchor.current?.page || page : page,
+        ordinal: structured ? anchor.current?.ordinal : undefined,
+      })
+    }
+    const timer = setInterval(save, 2000)
+    window.addEventListener('pagehide', save)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('pagehide', save)
+      save()
+    }
+  }, [doc.id, doc.state, tab, page])
   function jumpToPage() {
     const total = doc.format === 'pdf' ? effectivePageCount || 0 : 0,
       target = Math.max(1, Math.min(Number(pageInput) || 1, total || Number(pageInput) || 1))
@@ -1041,6 +1077,30 @@ export function Preview({
                   <p className="error">{error}</p>
                 ) : (
                   <>
+                    {content?.prev != null && (
+                      <AutoContinue
+                        key={'prev:' + doc.id + ':' + JSON.stringify(origin) + ':' + doc.content_hash}
+                        direction="up"
+                        cursorKey={String(content.prev)}
+                        onLoad={async (signal) => {
+                          const p = content.prev,
+                            r = await api(
+                              `/documents/${doc.id}/read?beforeOrdinal=${p}`,
+                              undefined,
+                              'GET',
+                              signal,
+                            )
+                          if (signal.aborted) return
+                          const root = structuredRef.current
+                          if (root && r.blocks?.length) prependAnchorRef.current = { scrollHeight: root.scrollHeight }
+                          setContent((current: any) => ({
+                            ...current,
+                            blocks: [...(r.blocks ?? []), ...(current?.blocks ?? [])],
+                            prev: r.prev ?? null,
+                          }))
+                        }}
+                      />
+                    )}
                     {content?.blocks.map((b: any, index: number) => {
                       const prevPage = index > 0 ? content.blocks[index - 1]?.page : undefined
                       const showPageDivider = b.page && b.page !== prevPage
@@ -1273,7 +1333,7 @@ export function Library({
 }) {
   const [query, setQuery] = useState(''),
     [selected, setSelected] = useState<string[]>([]),
-    [preview, setPreview] = useState<string | null>(null),
+    [preview, setPreview] = useState<string | null>(loadOpenDocument),
     [previewJump, setPreviewJump] = useState<{ page?: number; tab?: string; ordinal?: number } | null>(null),
     [limit, setLimit] = useState(80),
     [moveOpen, setMoveOpen] = useState(false),
@@ -1288,6 +1348,15 @@ export function Library({
     setPreview(jumpRequest.docId)
     setPreviewJump({ page: jumpRequest.page, tab: jumpRequest.tab, ordinal: jumpRequest.ordinal })
   }, [jumpRequest?.seq])
+  useEffect(() => {
+    saveOpenDocument(preview)
+  }, [preview])
+  // Reopening a document (or reloading after a service restart) resumes at the last reading position.
+  const restored = useMemo(
+    () => (previewJump || !preview ? null : loadReadingPosition(preview)),
+    [preview, previewJump],
+  )
+  const effectiveJump = previewJump ?? (restored ? { tab: restored.tab, page: restored.page, ordinal: restored.ordinal } : null)
 
   function switchViewMode(next: 'covers' | 'list') {
     setViewMode(next)
@@ -1633,14 +1702,15 @@ export function Library({
               }}
             />
             <Preview
-              key={doc.id + ':' + (previewJump ? `${previewJump.tab ?? ''}:${previewJump.page ?? ''}:${previewJump.ordinal ?? ''}` : '')}
+              key={doc.id + ':' + (effectiveJump ? `${effectiveJump.tab ?? ''}:${effectiveJump.page ?? ''}:${effectiveJump.ordinal ?? ''}` : '')}
               doc={doc}
               state={state}
               refresh={refresh}
               notify={notify}
-              initialTab={previewJump?.tab}
-              initialPage={previewJump?.page}
-              initialOrdinal={previewJump?.ordinal}
+              initialTab={effectiveJump?.tab}
+              initialPage={effectiveJump?.page}
+              initialOrdinal={effectiveJump?.ordinal}
+              quietRestore={!previewJump && !!restored}
               onClose={() => {
                 setPreviewJump(null)
                 setPreview(null)

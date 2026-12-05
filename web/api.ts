@@ -32,10 +32,30 @@ function writeCachedState(next: Snapshot) {
   }
 }
 
+let recovering: Promise<void> | null = null
+/** Service restarts drop the in-memory admin session; re-bootstrap quietly instead of forcing a page reload. */
+function recoverSession() {
+  recovering ??= bootstrap()
+    .then(() => undefined)
+    .finally(() => {
+      recovering = null
+    })
+  return recovering
+}
+async function sessionFetch(input: string, init: RequestInit & { headers?: Record<string, string> } = {}) {
+  const send = () => fetch(input, { ...init, headers: { ...init.headers, 'X-Reader-CSRF': csrf } })
+  let r = await send()
+  if (r.status === 401) {
+    await recoverSession()
+    r = await send()
+  }
+  return r
+}
+
 export async function fetchState(force = false): Promise<Snapshot | null> {
-  const headers: Record<string, string> = { 'X-Reader-CSRF': csrf }
+  const headers: Record<string, string> = {}
   if (!force && stateEtag) headers['If-None-Match'] = stateEtag
-  const r = await fetch('/api/state', { headers, cache: 'no-store' })
+  const r = await sessionFetch('/api/state', { headers, cache: 'no-store' })
   if (r.status === 304) return null
   const data = await r.json()
   if (!r.ok) throw new Error(data.error?.message ?? `请求失败：${r.status}`)
@@ -57,10 +77,10 @@ export async function api(
   method = body === undefined ? 'GET' : 'POST',
   signal?: AbortSignal,
 ) {
-  const r = await fetch('/api' + path, {
+  const r = await sessionFetch('/api' + path, {
     signal,
     method,
-    headers: { 'Content-Type': 'application/json', 'X-Reader-CSRF': csrf },
+    headers: { 'Content-Type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
   const data = await r.json()
@@ -70,9 +90,9 @@ export async function api(
 
 /** POST a JSON body and save the binary response under `name`. */
 export async function download(path: string, body: unknown, name: string) {
-  const r = await fetch('/api' + path, {
+  const r = await sessionFetch('/api' + path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Reader-CSRF': csrf },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
   if (!r.ok) {
@@ -89,9 +109,9 @@ export async function download(path: string, body: unknown, name: string) {
 export async function upload(file: File, folderIds: string[], setIds: string[]) {
   const q = new URLSearchParams({ name: file.name, setIds: setIds.join(',') })
   if (folderIds.length) q.set('folderIds', folderIds.join(','))
-  const r = await fetch('/api/import?' + q, {
+  const r = await sessionFetch('/api/import?' + q, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream', 'X-Reader-CSRF': csrf },
+    headers: { 'Content-Type': 'application/octet-stream' },
     body: file,
   })
   const data = await r.json()
@@ -99,9 +119,9 @@ export async function upload(file: File, folderIds: string[], setIds: string[]) 
   return data
 }
 export async function uploadAttachment(documentId: string, file: File) {
-  const r = await fetch(`/api/documents/${documentId}/attachments?name=${encodeURIComponent(file.name)}`, {
+  const r = await sessionFetch(`/api/documents/${documentId}/attachments?name=${encodeURIComponent(file.name)}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream', 'X-Reader-CSRF': csrf },
+    headers: { 'Content-Type': 'application/octet-stream' },
     body: file,
   })
   const data = await r.json()
