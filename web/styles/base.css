@@ -1068,7 +1068,33 @@ main {
 
 /* ---- toast ---- */
 .toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 10px 14px;
   background: var(--ink);
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.toast button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  padding: 0 4px;
+  font-size: 16px;
+  line-height: 1;
+}
+.toast button:hover {
+  background: transparent;
+  color: #ffffff;
 }
 
 /* ==========================================================================
